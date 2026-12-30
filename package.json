@@ -1,0 +1,59 @@
+{
+  "name": "amazon-sp-axi",
+  "version": "0.1.0",
+  "description": "AXI-compliant CLI for the Amazon Selling Partner API (SP-API) - full schema-backed coverage across all 55+ API models and 395 operations with LWA OAuth2 disk-cached tokens, sandbox/production modes, local OpenAPI validation, and token-efficient TOON output.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Bryce Hamrick",
+  "keywords": [
+    "axi",
+    "amazon",
+    "sp-api",
+    "selling-partner-api",
+    "seller-central",
+    "vendor-central",
+    "ecommerce",
+    "fba",
+    "cli",
+    "agent",
+    "toon"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/brycehamrick/amazon-sp-axi.git"
+  },
+  "bugs": {
+    "url": "https://github.com/brycehamrick/amazon-sp-axi/issues"
+  },
+  "homepage": "https://github.com/brycehamrick/amazon-sp-axi#readme",
+  "bin": {
+    "amazon-sp-axi": "bin/amazon-sp-axi.js"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "skills",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "pretest": "npm run build",
+    "test": "vitest run",
+    "skill:check": "node scripts/check-skill.mjs",
+    "prepublishOnly": "npm run typecheck && npm test && npm run skill:check && npm run build"
+  },
+  "dependencies": {
+    "axi-sdk-js": "^0.1.11"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0",
+    "yaml": "^2.7.0"
+  }
+}

@@ -1,0 +1,5 @@
+  - name: amazon-sp-axi
+    url: https://github.com/brycehamrick/amazon-sp-axi
+    author: brycehamrick
+    domain: Amazon Selling Partner / E-commerce
+    description: "Full-coverage Amazon Selling Partner API (SP-API) CLI covering 55+ API families, 73 versions, and 395 operations with LWA OAuth2 disk-cached tokens, sandbox/production modes, local OpenAPI validation, --confirm mutation gates, and token-efficient TOON output."

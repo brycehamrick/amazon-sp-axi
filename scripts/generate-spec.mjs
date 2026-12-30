@@ -1,0 +1,188 @@
+// Generates src/data/operations.ts from a local clone of
+// https://github.com/amzn/selling-partner-api-models
+//
+// Usage: node scripts/generate-spec.mjs /path/to/selling-partner-api-models
+import { readdirSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+const modelsRoot = join(process.argv[2] ?? "/tmp/sp-api-models", "models");
+const outPath = join(repoRoot, "src", "data", "operations.ts");
+
+const HTTP_METHODS = new Set(["get", "post", "put", "patch", "delete"]);
+
+function shortDesc(text) {
+  if (!text || typeof text !== "string") return "";
+  const oneLine = text
+    .replace(/\r?\n/g, " ")
+    .replace(/\*\*/g, "")
+    .replace(/`/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const sentence = oneLine.split(/(?<=[.!?])\s+/)[0] ?? oneLine;
+  return sentence.length > 140 ? sentence.slice(0, 137) + "..." : sentence;
+}
+
+function modelSlugFromFile(dir, file) {
+  // Derive a clean unique slug from the filename (without .json)
+  // e.g. ordersV0.json -> ordersV0, orders_2026-01-01.json -> orders_2026-01-01
+  return file.replace(/\.json$/i, "");
+}
+
+function resolveParam(param, spec) {
+  if (!param) return null;
+  if (param.$ref && typeof param.$ref === "string") {
+    const parts = param.$ref.replace(/^#\//, "").split("/");
+    let cur = spec;
+    for (const p of parts) cur = cur?.[p];
+    return cur ?? null;
+  }
+  return param;
+}
+
+const models = [];
+const operations = [];
+const dirs = readdirSync(modelsRoot).sort();
+
+for (const dir of dirs) {
+  const dirPath = join(modelsRoot, dir);
+  const files = readdirSync(dirPath).filter((f) => f.endsWith(".json")).sort();
+  if (files.length === 0) continue;
+
+  for (const file of files) {
+    const spec = JSON.parse(readFileSync(join(dirPath, file), "utf8"));
+    const slug = modelSlugFromFile(dir, file);
+    const version = String(spec.info?.version ?? "unknown");
+    const title = String(spec.info?.title ?? dir).replace(/\s+/g, " ").trim();
+    const isLatest = file === files[files.length - 1];
+    let opCount = 0;
+
+    for (const [apiPath, pathItem] of Object.entries(spec.paths ?? {})) {
+      if (!pathItem || typeof pathItem !== "object") continue;
+      const sharedParams = Array.isArray(pathItem.parameters) ? pathItem.parameters : [];
+
+      for (const [rawMethod, op] of Object.entries(pathItem)) {
+        const method = rawMethod.toLowerCase();
+        if (!HTTP_METHODS.has(method) || !op || typeof op !== "object") continue;
+
+        const operationId = String(op.operationId ?? `${method}_${apiPath.replace(/[^a-zA-Z0-9]+/g, "_")}`);
+        const summary = shortDesc(op.summary || op.description || "");
+        const tags = Array.isArray(op.tags) ? op.tags.map(String) : [];
+
+        const rawParams = [...sharedParams, ...(Array.isArray(op.parameters) ? op.parameters : [])];
+        const pathParams = [];
+        const queryParams = [];
+        let hasBody = Boolean(op.requestBody);
+        let bodyRequired = Boolean(op.requestBody?.required);
+
+        const seen = new Set();
+        for (const rp of rawParams) {
+          const p = resolveParam(rp, spec);
+          if (!p || !p.name || !p.in) continue;
+          const key = `${p.in}:${p.name}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+
+          if (p.in === "body") {
+            hasBody = true;
+            if (p.required) bodyRequired = true;
+            continue;
+          }
+          if (p.in === "path" || p.in === "query") {
+            const schema = p.schema ?? p;
+            const entry = {
+              name: String(p.name),
+              required: Boolean(p.required) || p.in === "path",
+              type: String(schema.type ?? (Array.isArray(schema.items?.type) ? "array" : schema.type === "array" ? "array" : "string")),
+            };
+            if (Array.isArray(schema.enum) && schema.enum.length > 0 && schema.enum.length <= 30) {
+              entry.enum = schema.enum.map(String);
+            }
+            if (p.in === "path") pathParams.push(entry);
+            else queryParams.push(entry);
+          }
+        }
+
+        // Also detect deprecated flag
+        const deprecated = Boolean(op.deprecated);
+        const mutation = method !== "get";
+
+        operations.push({
+          model: slug,
+          dir,
+          version,
+          operationId,
+          method: method.toUpperCase(),
+          path: apiPath,
+          summary,
+          tags,
+          mutation,
+          deprecated,
+          pathParams,
+          queryParams,
+          hasBody,
+          bodyRequired,
+        });
+        opCount++;
+      }
+    }
+
+    models.push({
+      model: slug,
+      dir,
+      version,
+      title,
+      operations: opCount,
+      latestInDir: isLatest,
+      file,
+    });
+  }
+}
+
+mkdirSync(dirname(outPath), { recursive: true });
+
+const header = `// AUTO-GENERATED by scripts/generate-spec.mjs from amzn/selling-partner-api-models.
+// Do not edit by hand; re-run the generator to update.
+
+export interface SpApiParam {
+  name: string;
+  required: boolean;
+  type: string;
+  enum?: string[];
+}
+
+export interface SpApiModelMeta {
+  model: string;
+  dir: string;
+  version: string;
+  title: string;
+  operations: number;
+  latestInDir: boolean;
+  file: string;
+}
+
+export interface SpApiOperation {
+  model: string;
+  dir: string;
+  version: string;
+  operationId: string;
+  method: string;
+  path: string;
+  summary: string;
+  tags: string[];
+  mutation: boolean;
+  deprecated: boolean;
+  pathParams: SpApiParam[];
+  queryParams: SpApiParam[];
+  hasBody: boolean;
+  bodyRequired: boolean;
+}
+
+export const SP_API_MODELS: readonly SpApiModelMeta[] = ${JSON.stringify(models, null, 2)};
+
+export const SP_API_OPERATIONS: readonly SpApiOperation[] = ${JSON.stringify(operations, null, 2)};
+`;
+
+writeFileSync(outPath, header, "utf8");
+console.log(`Generated ${outPath}: ${models.length} models, ${operations.length} operations.`);
