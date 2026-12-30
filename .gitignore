@@ -1,0 +1,14 @@
+# Secrets - never commit.
+.env
+.env.*
+!.env.example
+credentials.csv
+credentials*.csv
+*credentials*.csv
+
+# Dependencies and build caches
+node_modules/
+*.log
+
+# OS
+.DS_Store
